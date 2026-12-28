@@ -1,6 +1,7 @@
 name: Build Windows exe
 on:
   push:
+    paths-ignore: ["README.md"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -69,7 +70,8 @@ jobs:
         run: |
           New-Item -ItemType Directory app | Out-Null
           gh release download --repo ${{ github.repository }} --pattern ConvertToJPG.exe --dir app
-          $p = Start-Process -FilePath app\ConvertToJPG.exe -ArgumentList "--updatetest", "$PWD\upd.txt" -PassThru -Wait
+          $p = Start-Process -FilePath app\ConvertToJPG.exe -ArgumentList "--updatetest", "$PWD\upd.txt" -PassThru
+          $null = $p.WaitForExit(300000)
           Get-Content upd.txt
           Start-Sleep -Seconds 15
           Get-ChildItem app
