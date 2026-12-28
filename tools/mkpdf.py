@@ -35,7 +35,7 @@ s.append(Spacer(1,4))
 rows=[["1","Khung kéo thả","Kéo ảnh hoặc cả thư mục ảnh từ thư mục máy tính thả vào đây. Hoặc bấm vào khung để chọn ảnh."],
 ["2","Cỡ ảnh ra","4K (cạnh dài 3840 px, mặc định), 5K (5120), 8K (7680) hoặc Giữ nguyên. Ảnh nhỏ hơn cỡ đã chọn được phóng lên, ảnh lớn hơn giữ nguyên cỡ."],
 ["3","Chất lượng","Độ nén JPG. 90 là mặc định, đẹp và nhẹ. 95–100 cho ảnh in hoặc gửi khách."],
-["4","File PDF","Nét trắng PNG: bản vẽ ra PNG nét trắng nền trong suốt. Tách ảnh: lấy ra các ảnh có sẵn trong PDF. Tách trang: mỗi trang một file PDF."],
+["4","File PDF","Nét trắng PNG: bản vẽ ra PNG nét trắng nền trong suốt. Tách ảnh: lấy ra các ảnh có sẵn trong PDF. Tách trang PDF: mỗi trang một file PDF. Trang ra JPG: mỗi trang một ảnh JPG."],
 ["5","Tùy chọn","AI thêm chi tiết: phóng ảnh bằng AI để ảnh nhỏ bớt mờ. Quét thư mục con: đổi cả ảnh trong các thư mục bên trong. Mở thư mục khi xong: tự mở thư mục JPG."],
 ["6","Tiến trình","Ảnh đang đổi, số ảnh đã xong và thời gian còn lại."],
 ["7","Danh sách ảnh","Cỡ trước → sau, cách phóng (AI card, AI CPU hoặc Thường), thời gian, trạng thái. Bấm đúp một dòng để mở thư mục chứa ảnh đó."],
@@ -58,10 +58,11 @@ s.append(li("Máy có card đồ họa: app tự dùng card nếu nhanh hơn CPU
 s.append(li("Thời gian tham khảo trên máy 2 nhân, không card: ảnh 684×488 khoảng 7–15 giây, ảnh 1200×900 khoảng 20–50 giây. Máy làm việc thường nhanh hơn nhiều."))
 s.append(li("Ảnh đã lớn hơn cỡ đã chọn thì không phóng. Muốn đổi nhanh mà không phóng AI, tắt <b>AI thêm chi tiết</b> hoặc chọn <b>Giữ nguyên</b>."))
 
-s.append(Paragraph("5. File PDF: nét trắng, tách ảnh hoặc tách trang", H2))
+s.append(Paragraph("5. File PDF: 4 cách làm", H2))
 s.append(li("Kéo file PDF vào khung như kéo ảnh, có thể kéo cùng lúc với ảnh. Chọn cách làm ở dòng <b>File PDF</b> trước khi kéo."))
 s.append(li("<b>Tách ảnh</b>: lấy ra các ảnh có sẵn trong PDF (render, moodboard, ảnh sản phẩm) giữ chất lượng gốc. Ảnh JPG giữ nguyên file gốc, ảnh nền trong suốt lưu PNG. Ảnh lặp ở nhiều trang chỉ lưu một lần, ảnh nhỏ dưới 64 px (biểu tượng) bị bỏ qua. Ảnh lưu vào thư mục con <b>ANH PDF</b> cạnh file PDF, tên <b>&lt;tên file&gt; T03-1.jpg</b> (trang 3, ảnh thứ 1)."))
-s.append(li("<b>Tách trang</b>: mỗi trang thành một file PDF riêng, giữ nguyên nét và chữ. Lưu vào thư mục con <b>TRANG PDF</b>, tên <b>&lt;tên file&gt; - trang 01.pdf</b>."))
+s.append(li("<b>Trang ra JPG</b>: mỗi trang thành một ảnh JPG nền trắng. Cạnh dài theo <b>Cỡ ảnh ra</b> (4K mặc định; Giữ nguyên là 300 dpi), độ nén theo <b>Chất lượng</b>. Lưu vào thư mục con <b>TRANG JPG</b>, tên <b>&lt;tên file&gt; - trang 01.jpg</b>."))
+s.append(li("<b>Tách trang PDF</b>: mỗi trang thành một file PDF riêng, giữ nguyên nét và chữ. Lưu vào thư mục con <b>TRANG PDF</b>, tên <b>&lt;tên file&gt; - trang 01.pdf</b>."))
 s.append(li("<b>Nét trắng PNG</b> (mặc định), dành cho mặt bằng, bản vẽ:"))
 s.append(li("Mỗi trang thành một ảnh PNG: nét và chữ chuyển sang màu trắng, nền trong suốt, cắt sát bản vẽ, 300 dpi. Dùng ngay làm mặt bằng trên nền tối trong Canva."))
 s.append(li("Kết quả lưu vào thư mục con <b>PNG</b> cạnh file PDF, tên <b>layout_white &lt;tên file&gt; T1.png</b>, <b>T2.png</b>… theo trang."))
