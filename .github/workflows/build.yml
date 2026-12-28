@@ -1,0 +1,81 @@
+name: Build Windows exe
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install --upgrade pillow pillow-heif tkinterdnd2 numpy onnxruntime-directml pyinstaller
+      - name: Build
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name ConvertToJPG --icon app.ico --add-data "app.ico;." --add-data "models;models" --collect-all tkinterdnd2 --collect-all onnxruntime --collect-all pillow_heif ConvertToJPG.py
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path ConvertToJPG.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
+          "v=$v" >> $env:GITHUB_OUTPUT
+          "Version $v"
+      - name: Self test exe
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse sample st
+          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--selftest", "$PWD\st" -Wait
+          Get-Content st\selftest.txt
+          if (-not (Select-String -Path st\selftest.txt -Pattern "^done \(6, 0")) { exit 1 }
+          if (-not (Select-String -Path st\selftest.txt -Pattern "^ai \('(CPU|GPU)'")) { exit 1 }
+          Copy-Item st\selftest.txt dist\selftest.txt
+      - name: Drag-drop test (WM_DROPFILES)
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse sample dt
+          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--droptest", "$PWD\dt", "$PWD\dist\droptest.txt" -Wait
+          Get-Content dist\droptest.txt
+          if (-not (Select-String -Path dist\droptest.txt -Pattern "^n=3 i=3")) { exit 1 }
+          if (-not (Select-String -Path dist\droptest.txt -Pattern "^jpg=alpha.jpg,big.jpg,inner.jpg")) { exit 1 }
+      - name: Screenshot GUI
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Copy-Item -Recurse sample shotdir
+          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--shot", "$PWD\shotdir", "$PWD\dist\gui_windows.png" -Wait
+          if (-not (Test-Path dist\gui_windows.png)) { New-Item dist\gui_windows.png -ItemType File | Out-Null }
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.v }}"
+          Compress-Archive -Path dist\ConvertToJPG.exe -DestinationPath "dist\ConvertToJPG_V$v.zip"
+          gh release delete "v$v" --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create "v$v" dist\ConvertToJPG.exe "dist\ConvertToJPG_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png --title "Convert to JPG $v" --notes "Build ${{ github.sha }}" --latest
+  update-test:
+    needs: build
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - name: Self-update test (old version -> latest release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory app | Out-Null
+          gh release download --repo ${{ github.repository }} --pattern ConvertToJPG.exe --dir app
+          $p = Start-Process -FilePath app\ConvertToJPG.exe -ArgumentList "--updatetest", "$PWD\upd.txt" -PassThru -Wait
+          Get-Content upd.txt
+          Start-Sleep -Seconds 15
+          Get-ChildItem app
+          if (Test-Path app\ConvertToJPG.new.exe) { "new.exe still there"; exit 1 }
+          if (Test-Path app\_capnhat_ConvertToJPG.bat) { "bat still there"; exit 1 }
+          if (-not (Select-String -Path upd.txt -Pattern "^downloaded ")) { exit 1 }
+          if (-not (Get-Process ConvertToJPG -ErrorAction SilentlyContinue)) { "app did not restart"; exit 1 }
+          "restarted ok"
+          Stop-Process -Name ConvertToJPG -Force
