@@ -31,7 +31,7 @@ except Exception:
     AVIF_OK = False
 
 APP_NAME = "Convert to JPG"
-VERSION = "3.3"
+VERSION = "3.4"
 REPO = "kingdesigner2001-jpg/convert-to-jpg"
 OUT_DIR = "JPG"
 UPSCALE_SIDE = 3840  # 4K
@@ -461,6 +461,37 @@ def apply_update(new):
     subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x08000000 | 0x00000008, close_fds=True)
 
 
+HELP = [
+    ("Bắt đầu", [
+        "Kéo ảnh hoặc cả thư mục ảnh từ thư mục máy tính (File Explorer) thả vào khung.",
+        "Hoặc bấm vào khung để chọn ảnh. Ctrl+O chọn ảnh, Ctrl+Shift+O chọn cả thư mục.",
+        "Ảnh JPG lưu vào thư mục con JPG ngay cạnh ảnh gốc. Ảnh gốc giữ nguyên.",
+        "Trùng tên thì ảnh mới thêm đuôi _1, _2... để không ghi đè.",
+    ]),
+    ("Tùy chọn", [
+        "Cỡ ảnh ra: 4K (3840 px, mặc định), 5K, 8K hoặc Giữ nguyên. Ảnh lớn hơn cỡ đã chọn giữ nguyên cỡ.",
+        "Chất lượng: 90 là mặc định. 95–100 cho ảnh in hoặc gửi khách.",
+        "AI thêm chi tiết: phóng ảnh nhỏ bằng AI (Real-ESRGAN) cho bớt mờ. Tắt đi thì đổi nhanh hơn.",
+        "Quét thư mục con: đổi cả ảnh trong các thư mục bên trong, giữ nguyên cấu trúc.",
+        "Mở thư mục khi xong: tự mở thư mục JPG sau khi đổi xong. Cài đặt được nhớ cho lần sau.",
+    ]),
+    ("Trong lúc đổi", [
+        "Danh sách hiện cỡ trước và sau, cách phóng, thời gian từng ảnh.",
+        "Bấm đúp một dòng để mở thư mục chứa ảnh đó.",
+        "Bấm Dừng hoặc phím Esc để dừng. Ảnh đã xong vẫn giữ.",
+        "Góc dưới trái cho biết AI đang chạy trên card đồ họa hay CPU.",
+    ]),
+    ("Cập nhật", [
+        "Nút góc trên phải tự kiểm tra bản mới. Khi có, bấm Cập nhật là app tự tải và mở lại.",
+    ]),
+    ("Khi gặp lỗi", [
+        "Không kéo vào được: kéo từ thư mục máy tính. Ảnh trên trình duyệt hay Zalo cần lưu ra máy trước.",
+        "Windows báo chặn khi mở: bấm More info rồi Run anyway.",
+        "Định dạng đọc được: PNG, JPG, WebP, BMP, TIFF, GIF, HEIC, AVIF. Nền trong suốt thành nền trắng.",
+    ]),
+]
+
+
 # Bảng màu: đá ấm tối + đồng (Minimal, quiet luxury)
 C = {
     "bg": "#1C1917", "card": "#262321", "card2": "#2E2A27", "line": "#3A3532",
@@ -564,6 +595,8 @@ def build_gui(initial_paths):
     tk.Label(trow, text=f" {VERSION} ", bg=C["card2"], fg=C["acc"], font=F(8, True)).pack(side="left", padx=10, pady=(4, 0))
     upd = tk.Label(head, text="", bg=C["bg"], fg=C["muted"], font=F(9, True), padx=12, pady=5, cursor="hand2")
     upd.pack(side="right", anchor="n")
+    hlp = tk.Label(head, text="Hướng dẫn", bg=C["card"], fg=C["muted"], font=F(9, True), padx=12, pady=5, cursor="hand2")
+    hlp.pack(side="right", anchor="n", padx=(0, 8))
     tk.Label(tbox, text="Ảnh gốc giữ nguyên. Ảnh JPG lưu vào thư mục con \"JPG\" cạnh ảnh gốc.",
              bg=C["bg"], fg=C["muted"], font=F(9)).pack(anchor="w", pady=(2, 0))
 
@@ -1046,6 +1079,35 @@ def build_gui(initial_paths):
         threading.Thread(target=work, daemon=True).start()
         upd_paint(f"Đang tải bản {ver}...", True)
     upd.bind("<Button-1>", upd_click)
+
+    def show_help(_e=None):
+        if getattr(root, "_help", None) and root._help.winfo_exists():
+            root._help.lift()
+            return
+        w = tk.Toplevel(root, bg=C["bg"])
+        root._help = w
+        w.title("Hướng dẫn sử dụng")
+        w.geometry(f"{px(560)}x{px(600)}")
+        w.transient(root)
+        tx = tk.Text(w, bg=C["bg"], fg=C["text"], relief="flat", wrap="word", padx=px(22), pady=px(18),
+                     highlightthickness=0, font=F(10), spacing1=px(2), spacing3=px(4), cursor="arrow")
+        tx.tag_configure("h", font=F(12, True), foreground=C["acc"], spacing1=px(12), spacing3=px(4))
+        tx.tag_configure("t", font=F(15, True), foreground=C["text"])
+        tx.tag_configure("m", foreground=C["muted"])
+        tx.tag_configure("li", lmargin1=px(4), lmargin2=px(18))
+        tx.insert("end", f"Convert to JPG {VERSION}\n", "t")
+        tx.insert("end", "Đổi ảnh sang JPG, phóng 4K bằng AI, ảnh gốc giữ nguyên.\n", "m")
+        for title, items in HELP:
+            tx.insert("end", title + "\n", "h")
+            for it in items:
+                tx.insert("end", "•  " + it + "\n", "li")
+        tx.configure(state="disabled")
+        tx.pack(fill="both", expand=True)
+        w.bind("<Escape>", lambda e: w.destroy())
+    hlp.bind("<Button-1>", show_help)
+    hlp.bind("<Enter>", lambda e: hlp.configure(fg=C["text"]))
+    hlp.bind("<Leave>", lambda e: hlp.configure(fg=C["muted"]))
+    root.bind("<F1>", show_help)
     state["upd"] = (upd_state, upd_paint)
 
     def on_close():
@@ -1070,7 +1132,7 @@ def build_gui(initial_paths):
         upd_paint("Kiểm tra cập nhật")
     else:
         root.after(1200, upd_check)
-    root._cj = {"start": start, "state": state, "v_stat": v_stat, "v_cnt": v_cnt, "tv": tv, "stop": stop}
+    root._cj = {"help": show_help, "start": start, "state": state, "v_stat": v_stat, "v_cnt": v_cnt, "tv": tv, "stop": stop}
     return root
 
 

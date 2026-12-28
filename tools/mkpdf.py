@@ -1,0 +1,81 @@
+import sys
+from reportlab.lib.pagesizes import A4
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, Table, TableStyle, KeepTogether
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib import colors
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+D="/usr/share/fonts/truetype/dejavu/"
+pdfmetrics.registerFont(TTFont("V", D+"DejaVuSans.ttf")); pdfmetrics.registerFont(TTFont("VB", D+"DejaVuSans-Bold.ttf"))
+from reportlab.lib.fonts import addMapping
+addMapping("V",0,0,"V"); addMapping("V",1,0,"VB"); addMapping("V",0,1,"V"); addMapping("V",1,1,"VB")
+VER=sys.argv[2]
+ACC=colors.HexColor("#B07D4F"); INK=colors.HexColor("#1C1917"); MUT=colors.HexColor("#6B635C")
+H1=ParagraphStyle("h1",fontName="VB",fontSize=22,leading=27,textColor=INK,spaceAfter=2)
+SUB=ParagraphStyle("sub",fontName="V",fontSize=10.5,leading=15,textColor=MUT,spaceAfter=10)
+H2=ParagraphStyle("h2",fontName="VB",fontSize=13.5,leading=18,textColor=ACC,spaceBefore=12,spaceAfter=5)
+P=ParagraphStyle("p",fontName="V",fontSize=10.5,leading=15.5,textColor=INK,spaceAfter=4)
+LI=ParagraphStyle("li",parent=P,leftIndent=14,bulletIndent=2,spaceAfter=3)
+NOTE=ParagraphStyle("n",parent=P,fontSize=9.5,leading=13.5,textColor=MUT)
+def li(t): return Paragraph(t, LI, bulletText="•")
+def num(n,t): return Paragraph(t, LI, bulletText=f"{n}.")
+s=[]
+s.append(Paragraph("Convert to JPG", H1))
+s.append(Paragraph(f"Hướng dẫn sử dụng · bản {VER} · app Windows đổi ảnh sang JPG, phóng 4K bằng AI", SUB))
+
+s.append(Paragraph("1. Bắt đầu", H2))
+s.append(num(1,"Giải nén file zip vào một thư mục cố định, ví dụ <b>D:\\Tools\\ConvertToJPG</b>. App là một file duy nhất <b>ConvertToJPG.exe</b>, không cần cài đặt."))
+s.append(num(2,"Bấm đúp <b>ConvertToJPG.exe</b>. Lần đầu mở, Windows có thể báo <i>“Windows protected your PC”</i> vì app chưa có chữ ký số: bấm <b>More info</b> rồi <b>Run anyway</b>."))
+s.append(num(3,"Mỗi lần mở app mất vài giây để khởi động. Muốn mở nhanh, chuột phải vào exe, chọn <b>Pin to taskbar</b> hoặc <b>Send to › Desktop</b>."))
+
+s.append(Paragraph("2. Màn hình chính", H2))
+s.append(Image("/home/user/guide/gui_annot.png", width=170*mm, height=170*mm*1336/1680))
+s.append(Spacer(1,4))
+rows=[["1","Khung kéo thả","Kéo ảnh hoặc cả thư mục ảnh từ thư mục máy tính thả vào đây. Hoặc bấm vào khung để chọn ảnh."],
+["2","Cỡ ảnh ra","4K (cạnh dài 3840 px, mặc định), 5K (5120), 8K (7680) hoặc Giữ nguyên. Ảnh nhỏ hơn cỡ đã chọn được phóng lên, ảnh lớn hơn giữ nguyên cỡ."],
+["3","Chất lượng","Độ nén JPG. 90 là mặc định, đẹp và nhẹ. 95–100 cho ảnh in hoặc gửi khách."],
+["4","Tùy chọn","AI thêm chi tiết: phóng ảnh bằng AI để ảnh nhỏ bớt mờ. Quét thư mục con: đổi cả ảnh trong các thư mục bên trong. Mở thư mục khi xong: tự mở thư mục JPG."],
+["5","Tiến trình","Ảnh đang đổi, số ảnh đã xong và thời gian còn lại."],
+["6","Danh sách ảnh","Cỡ trước → sau, cách phóng (AI card, AI CPU hoặc Thường), thời gian, trạng thái. Bấm đúp một dòng để mở thư mục chứa ảnh đó."],
+["7","Nút dưới cùng","Xóa danh sách · Dừng (hoặc phím Esc) · Mở thư mục JPG."],
+["8","Cập nhật","Kiểm tra và cài bản mới. Bên cạnh có nút Hướng dẫn mở tóm tắt này ngay trong app."]]
+t=Table([[Paragraph(f"<b>{a}</b>",P),Paragraph(f"<b>{b}</b>",P),Paragraph(c,P)] for a,b,c in rows],colWidths=[9*mm,32*mm,129*mm])
+t.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LINEBELOW",(0,0),(-1,-2),0.4,colors.HexColor("#E2DCD4")),("TOPPADDING",(0,0),(-1,-1),5),("BOTTOMPADDING",(0,0),(-1,-1),4)]))
+s.append(t)
+
+s.append(Paragraph("3. Ảnh được lưu ở đâu", H2))
+s.append(li("Ảnh JPG lưu vào thư mục con <b>JPG</b> nằm ngay trong thư mục chứa ảnh gốc. Ảnh gốc không bị sửa hay xóa."))
+s.append(li("Kéo cả thư mục vào thì thư mục <b>JPG</b> được tạo trong thư mục đó. Bật Quét thư mục con thì cấu trúc thư mục con được giữ nguyên bên trong <b>JPG</b>."))
+s.append(li("Nếu trong <b>JPG</b> đã có ảnh trùng tên, ảnh mới được thêm đuôi <b>_1</b>, <b>_2</b>… để không ghi đè."))
+s.append(li("Nền trong suốt (PNG) được đổi thành nền trắng. Ảnh chụp điện thoại được xoay đúng chiều theo thông tin trong ảnh."))
+s.append(li("Đọc được: PNG, JPG, JPEG, WebP, BMP, TIFF, GIF, HEIC/HEIF (ảnh iPhone), AVIF. Ảnh JPG có sẵn chỉ được đổi lại khi cần phóng lên."))
+
+s.append(Paragraph("4. Phóng 4K bằng AI", H2))
+s.append(li("App dùng mô hình Real-ESRGAN để vẽ thêm chi tiết khi phóng ảnh nhỏ, thay vì chỉ kéo to rồi làm nét."))
+s.append(li("Máy có card đồ họa: app tự dùng card nếu nhanh hơn CPU, góc dưới trái hiện <b>AI: chạy trên card đồ họa</b>. Không có thì chạy bằng CPU, chậm hơn."))
+s.append(li("Thời gian tham khảo trên máy 2 nhân, không card: ảnh 684×488 khoảng 7–15 giây, ảnh 1200×900 khoảng 20–50 giây. Máy làm việc thường nhanh hơn nhiều."))
+s.append(li("Ảnh đã lớn hơn cỡ đã chọn thì không phóng. Muốn đổi nhanh mà không phóng AI, tắt <b>AI thêm chi tiết</b> hoặc chọn <b>Giữ nguyên</b>."))
+
+s.append(Paragraph("5. Cập nhật bản mới", H2))
+s.append(li("Mỗi lần mở, app tự kiểm tra bản mới. Khi có, nút góc trên phải đổi thành <b>Cập nhật lên x.x</b>: bấm là app tự tải, thay file và mở lại."))
+s.append(li("Nút chỉ tải được khi kho GitHub của app để công khai. Nếu nút chỉ hiện <b>Kiểm tra cập nhật</b>, tải bản mới tại trang Releases của kho convert-to-jpg."))
+s.append(li("Cài đặt (cỡ ảnh, chất lượng, các công tắc) được nhớ cho lần mở sau."))
+
+s.append(Paragraph("6. Phím tắt", H2))
+s.append(li("<b>Ctrl+O</b>: chọn ảnh · <b>Ctrl+Shift+O</b>: chọn cả thư mục · <b>Esc</b>: dừng"))
+
+s.append(Paragraph("7. Khi gặp lỗi", H2))
+for a,b in [("Không kéo ảnh vào được","Kéo từ thư mục máy tính (File Explorer). Ảnh trên trình duyệt hay Zalo cần lưu ra máy trước rồi mới kéo. Hoặc bấm vào khung để chọn ảnh."),
+            ("Windows chặn không cho mở","Bấm More info › Run anyway. Nếu phần mềm diệt virus xóa file, thêm thư mục chứa app vào danh sách cho phép."),
+            ("AI chậm","Tắt AI thêm chi tiết, hoặc để app chạy trong lúc làm việc khác. Có thể bấm Dừng bất cứ lúc nào, ảnh đã xong vẫn giữ."),
+            ("Ảnh báo Lỗi trong danh sách","File hỏng hoặc định dạng chưa hỗ trợ. Mở thử bằng phần mềm xem ảnh khác."),
+            ("Góc dưới trái báo AI lỗi","App tự quay về cách phóng thường. Nhắn Claude kèm ảnh chụp màn hình để sửa.")]:
+    s.append(KeepTogether([Paragraph(f"<b>{a}</b>",P), Paragraph(b, NOTE)]))
+s.append(Spacer(1,10))
+s.append(Paragraph(f"Convert to JPG {VER} · Mô hình AI Real-ESRGAN (BSD 3-Clause, Xintao Wang). Chi tiết giấy phép trong THIRD_PARTY.txt.", NOTE))
+def foot(c,d):
+    c.saveState(); c.setFont("V",8); c.setFillColor(MUT); c.drawRightString(A4[0]-18*mm,10*mm,f"Trang {d.page}"); c.restoreState()
+SimpleDocTemplate(sys.argv[1],pagesize=A4,leftMargin=20*mm,rightMargin=20*mm,topMargin=18*mm,bottomMargin=16*mm,
+                  title="Convert to JPG - Hướng dẫn sử dụng",author="Convert to JPG").build(s,onFirstPage=foot,onLaterPages=foot)
+print("ok")

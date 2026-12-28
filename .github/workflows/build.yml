@@ -54,10 +54,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.ver.outputs.v }}"
-          Compress-Archive -Path dist\ConvertToJPG.exe -DestinationPath "dist\ConvertToJPG_V$v.zip"
+          $pk = "pkg\ConvertToJPG $v"
+          New-Item -ItemType Directory -Force $pk | Out-Null
+          Copy-Item dist\ConvertToJPG.exe, "docs\Huong dan su dung Convert to JPG.pdf", THIRD_PARTY.txt $pk
+          Compress-Archive -Path $pk -DestinationPath "dist\ConvertToJPG_V$v.zip"
+          Copy-Item "docs\Huong dan su dung Convert to JPG.pdf" dist\HuongDan_ConvertToJPG.pdf
           gh release delete "v$v" --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create "v$v" dist\ConvertToJPG.exe "dist\ConvertToJPG_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png --title "Convert to JPG $v" --notes "Build ${{ github.sha }}" --latest
+          gh release create "v$v" dist\ConvertToJPG.exe "dist\ConvertToJPG_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png dist\HuongDan_ConvertToJPG.pdf --title "Convert to JPG $v" --notes "Build ${{ github.sha }}" --latest
   update-test:
     needs: build
     runs-on: windows-latest
