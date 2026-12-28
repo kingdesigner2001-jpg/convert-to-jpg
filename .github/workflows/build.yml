@@ -2,6 +2,8 @@ name: Build Windows exe
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -24,6 +26,15 @@ jobs:
           if (-not (Select-String -Path st\selftest.txt -Pattern "^done \(6, 0")) { exit 1 }
           if (-not (Select-String -Path st\selftest.txt -Pattern "^DND=OK")) { exit 1 }
           (Get-Item dist\ConvertToJPG.exe).Length
+          Copy-Item st\selftest.txt dist\selftest.txt
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path dist\ConvertToJPG.exe -DestinationPath dist\ConvertToJPG_V3.0.zip
+          gh release delete v3.0 --yes --cleanup-tag 2>$null
+          gh release create v3.0 dist\ConvertToJPG.exe dist\ConvertToJPG_V3.0.zip dist\selftest.txt --title "Convert to JPG V3.0" --notes "Build ${{ github.sha }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ConvertToJPG
