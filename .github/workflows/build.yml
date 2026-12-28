@@ -1,0 +1,30 @@
+name: Build Windows exe
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install --upgrade pillow pillow-heif tkinterdnd2 pyinstaller
+      - name: Build
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name ConvertToJPG --icon app.ico --add-data "app.ico;." --collect-all tkinterdnd2 --collect-all pillow_heif ConvertToJPG.py
+      - name: Self test exe
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse sample st
+          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--selftest", "$PWD\st" -Wait
+          Get-Content st\selftest.txt
+          Get-ChildItem -Recurse st\JPG | Select-Object FullName, Length
+          if (-not (Select-String -Path st\selftest.txt -Pattern "^done \(6, 0")) { exit 1 }
+          if (-not (Select-String -Path st\selftest.txt -Pattern "^DND=OK")) { exit 1 }
+          (Get-Item dist\ConvertToJPG.exe).Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConvertToJPG
+          path: dist/ConvertToJPG.exe
