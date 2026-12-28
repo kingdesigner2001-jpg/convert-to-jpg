@@ -45,6 +45,12 @@ jobs:
           Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--selftest", "$PWD\ss" -Wait
           Get-Content ss\selftest.txt
           if (-not (Test-Path "ss\TRANG PDF\mat-bang - trang 02.pdf")) { exit 1 }
+          Copy-Item -Recurse sample_pdf sj
+          Copy-Item sample\mat-bang.pdf sj\
+          $env:CJ_PDF_MODE = "pagejpg"
+          Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--selftest", "$PWD\sj" -Wait
+          Get-Content sj\selftest.txt
+          if (-not (Test-Path "sj\TRANG JPG\mat-bang - trang 02.jpg")) { exit 1 }
           $env:CJ_PDF_MODE = ""
           Copy-Item "st\PNG\layout_white mat-bang T1.png" dist\pdf_white_T1.png
           Copy-Item st\selftest.txt dist\selftest.txt
