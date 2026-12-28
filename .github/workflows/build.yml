@@ -14,9 +14,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: python -m pip install --upgrade pillow pillow-heif tkinterdnd2 numpy onnxruntime-directml pyinstaller
+        run: python -m pip install --upgrade pillow pillow-heif tkinterdnd2 numpy onnxruntime-directml pypdfium2 pyinstaller
       - name: Build
-        run: python -m PyInstaller --noconfirm --onefile --windowed --name ConvertToJPG --icon app.ico --add-data "app.ico;." --add-data "models;models" --collect-all tkinterdnd2 --collect-all onnxruntime --collect-all pillow_heif ConvertToJPG.py
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name ConvertToJPG --icon app.ico --add-data "app.ico;." --add-data "models;models" --collect-all tkinterdnd2 --collect-all onnxruntime --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pillow_heif ConvertToJPG.py
       - name: Version
         id: ver
         shell: pwsh
@@ -30,8 +30,11 @@ jobs:
           Copy-Item -Recurse sample st
           Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--selftest", "$PWD\st" -Wait
           Get-Content st\selftest.txt
-          if (-not (Select-String -Path st\selftest.txt -Pattern "^done \(6, 0")) { exit 1 }
+          if (-not (Select-String -Path st\selftest.txt -Pattern "^done \(7, 0")) { exit 1 }
           if (-not (Select-String -Path st\selftest.txt -Pattern "^ai \('(CPU|GPU)'")) { exit 1 }
+          if (-not (Select-String -Path st\selftest.txt -Pattern "PDF 2 trang")) { exit 1 }
+          if (-not (Test-Path "st\PNG\layout_white mat-bang T2.png")) { exit 1 }
+          Copy-Item "st\PNG\layout_white mat-bang T1.png" dist\pdf_white_T1.png
           Copy-Item st\selftest.txt dist\selftest.txt
       - name: Drag-drop test (WM_DROPFILES)
         shell: pwsh
@@ -61,7 +64,7 @@ jobs:
           Copy-Item "docs\Huong dan su dung Convert to JPG.pdf" dist\HuongDan_ConvertToJPG.pdf
           gh release delete "v$v" --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create "v$v" dist\ConvertToJPG.exe "dist\ConvertToJPG_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png dist\HuongDan_ConvertToJPG.pdf --title "Convert to JPG $v" --notes "Build ${{ github.sha }}" --latest
+          gh release create "v$v" dist\ConvertToJPG.exe "dist\ConvertToJPG_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png dist\HuongDan_ConvertToJPG.pdf dist\pdf_white_T1.png --title "Convert to JPG $v" --notes "Build ${{ github.sha }}" --latest
   update-test:
     needs: build
     runs-on: windows-latest

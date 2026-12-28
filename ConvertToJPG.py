@@ -31,9 +31,11 @@ except Exception:
     AVIF_OK = False
 
 APP_NAME = "Convert to JPG"
-VERSION = "3.4"
+VERSION = "3.5"
 REPO = "kingdesigner2001-jpg/convert-to-jpg"
 OUT_DIR = "JPG"
+PDF_OUT_DIR = "PNG"  # PDF -> PNG nét trắng
+PDF_MAX_SIDE = 8000
 UPSCALE_SIDE = 3840  # 4K
 BASE_EXTS = {".png", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
 if HEIC_OK:
@@ -155,8 +157,70 @@ def to_rgb_white(img):
     return img.convert("RGB")
 
 
+def _pdf_ok():
+    try:
+        import pypdfium2  # noqa: F401  (kiểm tra có thư viện đọc PDF)
+        return True
+    except Exception:
+        return False
+
+
+PDF_OK = _pdf_ok()
+
+
+def pdf_to_white_png(f, base, progress=None, dpi=300):
+    """Mỗi trang PDF -> PNG nét trắng trên nền trong suốt (quy ước layout_white):
+    nét/chữ tối -> trắng #FFFFFF, độ trong theo độ đậm, nền -> trong suốt, cắt sát bản vẽ."""
+    import numpy as np
+    import pypdfium2 as pdfium
+    rel = f.parent.relative_to(base)
+    outd = base / PDF_OUT_DIR / rel
+    outd.mkdir(parents=True, exist_ok=True)
+    pdf = pdfium.PdfDocument(str(f))
+    n = len(pdf)
+    outs, last_size = [], (0, 0)
+    try:
+        for i in range(n):
+            page = pdf[i]
+            w_pt, h_pt = page.get_size()
+            d = min(dpi, PDF_MAX_SIDE * 72.0 / max(w_pt, h_pt))
+            d = max(d, 150)
+            bm = page.render(scale=d / 72.0, fill_color=(255, 255, 255, 255))
+            im = bm.to_pil().convert("RGB")
+            page.close()
+            a = np.asarray(im, dtype=np.float32)
+            lum = a[..., 0] * 0.299 + a[..., 1] * 0.587 + a[..., 2] * 0.114
+            dark = np.minimum(lum, a.min(axis=2) + 60)  # nét màu (đỏ, xanh) cũng thành trắng
+            alpha = np.clip((242.0 - dark) / (242.0 - 40.0), 0, 1) ** 0.85
+            al = (alpha * 255 + 0.5).astype(np.uint8)
+            ys, xs = np.where(al > 10)
+            if len(ys):
+                m = max(8, int(d / 15))
+                y0, y1 = max(0, ys.min() - m), min(al.shape[0], ys.max() + m + 1)
+                x0, x1 = max(0, xs.min() - m), min(al.shape[1], xs.max() + m + 1)
+                al = al[y0:y1, x0:x1]
+            out = np.empty(al.shape + (4,), np.uint8)
+            out[..., :3] = 255
+            out[..., 3] = al
+            stem = f"layout_white {f.stem}" + (f" T{i + 1}" if n > 1 else "")
+            dst, k = outd / (stem + ".png"), 1
+            while dst.exists():
+                dst = outd / f"{stem}_{k}.png"
+                k += 1
+            Image.fromarray(out, "RGBA").save(dst, optimize=False, compress_level=6, dpi=(round(d), round(d)))
+            outs.append(dst)
+            last_size = (out.shape[1], out.shape[0])
+            if progress:
+                progress(i + 1, n)
+    finally:
+        pdf.close()
+    return outs, last_size, n
+
+
 def exts_for(upscale):
     exts = set(BASE_EXTS)
+    if PDF_OK:
+        exts.add(".pdf")
     if upscale:
         exts.add(".jpg")  # ảnh jpg nhỏ cũng được phóng lên 4K
     return exts
@@ -178,7 +242,7 @@ def collect(roots, recursive, exts):
             for f in sorted(it):
                 if not f.is_file() or f.suffix.lower() not in exts:
                     continue
-                if OUT_DIR in f.relative_to(r).parts:
+                if OUT_DIR in f.relative_to(r).parts or PDF_OUT_DIR in f.relative_to(r).parts:
                     continue
                 cand.append((f, r))
         else:
@@ -264,9 +328,14 @@ def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None)
         emit("begin", (i, len(jobs), f))
         try:
             t0 = time.time()
-            dst, size, how = convert_one(f, base, quality, upscale, use_ai, prog(i))
+            if f.suffix.lower() == ".pdf":
+                outs, size, npg = pdf_to_white_png(f, base, prog(i))
+                dst, how = (outs[0] if outs else base / PDF_OUT_DIR / f.name), f"PDF {npg} trang"
+                d = base / PDF_OUT_DIR
+            else:
+                dst, size, how = convert_one(f, base, quality, upscale, use_ai, prog(i))
+                d = base / OUT_DIR
             ok += 1
-            d = base / OUT_DIR
             if d not in outdirs:
                 outdirs.append(d)
             emit("ok", (i, len(jobs), f, dst, size, how, time.time() - t0))
@@ -468,6 +537,12 @@ HELP = [
         "Ảnh JPG lưu vào thư mục con JPG ngay cạnh ảnh gốc. Ảnh gốc giữ nguyên.",
         "Trùng tên thì ảnh mới thêm đuôi _1, _2... để không ghi đè.",
     ]),
+    ("PDF bản vẽ → PNG nét trắng", [
+        "Kéo file PDF (mặt bằng, bản vẽ) vào khung như kéo ảnh.",
+        "Mỗi trang thành một ảnh PNG: nét và chữ màu trắng, nền trong suốt, cắt sát bản vẽ, độ phân giải 300 dpi.",
+        "Ảnh lưu vào thư mục con PNG cạnh file PDF, tên layout_white <tên file> T1, T2... theo trang.",
+        "Khung tên và viền giấy nếu có trong PDF vẫn được giữ, cần thì cắt thêm trong Photoshop hoặc Canva.",
+    ]),
     ("Tùy chọn", [
         "Cỡ ảnh ra: 4K (3840 px, mặc định), 5K, 8K hoặc Giữ nguyên. Ảnh lớn hơn cỡ đã chọn giữ nguyên cỡ.",
         "Chất lượng: 90 là mặc định. 95–100 cho ảnh in hoặc gửi khách.",
@@ -624,7 +699,7 @@ def build_gui(initial_paths):
         dz.create_text(cx, cy + px(42), text="Thả ảnh đi, em đổi sang JPG ngay" if on else
                        "Kéo ảnh hoặc thư mục ảnh thả vào đây",
                        fill=C["text"], font=F(13, True))
-        fm = "PNG · JPG · WebP · BMP · TIFF · GIF" + (" · HEIC" if HEIC_OK else "") + (" · AVIF" if AVIF_OK else "")
+        fm = "PNG · JPG · WebP · BMP · TIFF · GIF" + (" · HEIC" if HEIC_OK else "") + (" · AVIF" if AVIF_OK else "") + ("  ·  PDF → PNG nét trắng" if PDF_OK else "")
         dz.create_text(cx, cy + px(66), text=("hoặc bấm để chọn ảnh  ·  " if dnd else "Bấm để chọn ảnh  ·  ") + fm,
                        fill=C["muted"], font=F(9))
     dz.bind("<Configure>", draw_dz)
@@ -934,14 +1009,17 @@ def build_gui(initial_paths):
                     state["i"], state["frac"] = i, 0.0
                     state["times"].append(sec)
                     iid = state["rows"].get(i)
-                    try:
-                        with Image.open(src) as im0:
-                            s0 = im0.size
-                            if im0.getexif().get(0x0112) in (5, 6, 7, 8):
-                                s0 = (s0[1], s0[0])
-                        sz = f"{s0[0]}×{s0[1]} → {size[0]}×{size[1]}" if tuple(s0) != tuple(size) else f"{size[0]}×{size[1]}"
-                    except Exception:
-                        sz = f"{size[0]}×{size[1]}"
+                    if src.suffix.lower() == ".pdf":
+                        sz = f"{size[0]}×{size[1]} (trang cuối)"
+                    else:
+                        try:
+                            with Image.open(src) as im0:
+                                s0 = im0.size
+                                if im0.getexif().get(0x0112) in (5, 6, 7, 8):
+                                    s0 = (s0[1], s0[0])
+                            sz = f"{s0[0]}×{s0[1]} → {size[0]}×{size[1]}" if tuple(s0) != tuple(size) else f"{size[0]}×{size[1]}"
+                        except Exception:
+                            sz = f"{size[0]}×{size[1]}"
                     hw = {"AI GPU": "AI (card)", "AI CPU": "AI (CPU)", "Lanczos": "Thường", None: "Không phóng"}.get(how, how)
                     if iid:
                         tv.item(iid, values=(sz, hw, f"{sec:.1f} s", "Xong"), tags=("ok",))
@@ -1237,7 +1315,11 @@ def main():
         os._exit(0)
     root = build_gui(sys.argv[1:])
     root.mainloop()
-    sys.stdout.flush()
+    try:
+        if sys.stdout:
+            sys.stdout.flush()
+    except Exception:
+        pass
     os._exit(0)  # thoát gọn, không chờ luồng AI
 
 

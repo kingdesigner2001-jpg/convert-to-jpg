@@ -57,19 +57,28 @@ s.append(li("Máy có card đồ họa: app tự dùng card nếu nhanh hơn CPU
 s.append(li("Thời gian tham khảo trên máy 2 nhân, không card: ảnh 684×488 khoảng 7–15 giây, ảnh 1200×900 khoảng 20–50 giây. Máy làm việc thường nhanh hơn nhiều."))
 s.append(li("Ảnh đã lớn hơn cỡ đã chọn thì không phóng. Muốn đổi nhanh mà không phóng AI, tắt <b>AI thêm chi tiết</b> hoặc chọn <b>Giữ nguyên</b>."))
 
-s.append(Paragraph("5. Cập nhật bản mới", H2))
+s.append(Paragraph("5. PDF bản vẽ → PNG nét trắng", H2))
+s.append(li("Kéo file PDF mặt bằng hoặc bản vẽ vào khung như kéo ảnh. Có thể kéo PDF cùng lúc với ảnh."))
+s.append(li("Mỗi trang thành một ảnh PNG: nét và chữ chuyển sang màu trắng, nền trong suốt, cắt sát bản vẽ, 300 dpi. Dùng ngay làm mặt bằng trên nền tối trong Canva."))
+s.append(li("Ảnh lưu vào thư mục con <b>PNG</b> cạnh file PDF, tên <b>layout_white &lt;tên file&gt; T1.png</b>, <b>T2.png</b>… theo trang."))
+s.append(li("Khung tên và viền giấy có trong PDF vẫn được giữ. Cần thì cắt thêm trong Photoshop hoặc Canva."))
+s.append(Image("/home/user/test/pdf_prev.png", width=120*mm, height=120*mm*828/1192))
+s.append(Paragraph("Ví dụ: mặt bằng sau khi đổi, đặt trên nền tối để thấy nét trắng.", NOTE))
+
+s.append(Paragraph("6. Cập nhật bản mới", H2))
 s.append(li("Mỗi lần mở, app tự kiểm tra bản mới. Khi có, nút góc trên phải đổi thành <b>Cập nhật lên x.x</b>: bấm là app tự tải, thay file và mở lại."))
-s.append(li("Nút chỉ tải được khi kho GitHub của app để công khai. Nếu nút chỉ hiện <b>Kiểm tra cập nhật</b>, tải bản mới tại trang Releases của kho convert-to-jpg."))
+s.append(li("Nút tự tải file, tự thay bản cũ và tự mở lại, không cần mở trình duyệt hay giải nén."))
+s.append(li("Giải nén app vào một thư mục cố định rồi mở từ đó. Mở exe ngay trong file zip thì bản cập nhật không được giữ."))
 s.append(li("Cài đặt (cỡ ảnh, chất lượng, các công tắc) được nhớ cho lần mở sau."))
 
-s.append(Paragraph("6. Phím tắt", H2))
-s.append(li("<b>Ctrl+O</b>: chọn ảnh · <b>Ctrl+Shift+O</b>: chọn cả thư mục · <b>Esc</b>: dừng"))
+s.append(Paragraph("7. Phím tắt", H2))
+s.append(li("<b>Ctrl+O</b>: chọn ảnh hoặc PDF · <b>Ctrl+Shift+O</b>: chọn cả thư mục · <b>Esc</b>: dừng · <b>F1</b>: hướng dẫn"))
 
-s.append(Paragraph("7. Khi gặp lỗi", H2))
+s.append(Paragraph("8. Khi gặp lỗi", H2))
 for a,b in [("Không kéo ảnh vào được","Kéo từ thư mục máy tính (File Explorer). Ảnh trên trình duyệt hay Zalo cần lưu ra máy trước rồi mới kéo. Hoặc bấm vào khung để chọn ảnh."),
             ("Windows chặn không cho mở","Bấm More info › Run anyway. Nếu phần mềm diệt virus xóa file, thêm thư mục chứa app vào danh sách cho phép."),
             ("AI chậm","Tắt AI thêm chi tiết, hoặc để app chạy trong lúc làm việc khác. Có thể bấm Dừng bất cứ lúc nào, ảnh đã xong vẫn giữ."),
-            ("Ảnh báo Lỗi trong danh sách","File hỏng hoặc định dạng chưa hỗ trợ. Mở thử bằng phần mềm xem ảnh khác."),
+            ("Ảnh báo Lỗi trong danh sách","File hỏng hoặc định dạng chưa hỗ trợ. Mở thử bằng phần mềm xem ảnh khác. PDF có mật khẩu chưa đổi được."),
             ("Góc dưới trái báo AI lỗi","App tự quay về cách phóng thường. Nhắn Claude kèm ảnh chụp màn hình để sửa.")]:
     s.append(KeepTogether([Paragraph(f"<b>{a}</b>",P), Paragraph(b, NOTE)]))
 s.append(Spacer(1,10))
