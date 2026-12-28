@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Convert to JPG V3.0 - app cửa sổ kéo thả.
+"""XPRESS Convert - app cửa sổ kéo thả của XPRESS DESIGN (trước đây: Convert to JPG).
 
 Kéo ảnh hoặc thư mục ảnh vào cửa sổ: app đổi sang JPEG và lưu vào thư mục
 con "JPG" nằm trong thư mục chứa ảnh gốc. Ảnh gốc giữ nguyên.
@@ -30,12 +30,15 @@ try:
 except Exception:
     AVIF_OK = False
 
-APP_NAME = "Convert to JPG"
-VERSION = "3.5"
+APP_NAME = "XPRESS Convert"
+COMPANY = "XPRESS DESIGN"
+VERSION = "3.6"
 REPO = "kingdesigner2001-jpg/convert-to-jpg"
 OUT_DIR = "JPG"
 PDF_OUT_DIR = "PNG"  # PDF -> PNG nét trắng
 PDF_MAX_SIDE = 8000
+PDF_IMG_DIR = "ANH PDF"  # PDF -> tách ảnh có sẵn
+PDF_MIN_IMG = 64  # bỏ ảnh nhỏ hơn (biểu tượng, logo nhỏ)
 UPSCALE_SIDE = 3840  # 4K
 BASE_EXTS = {".png", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
 if HEIC_OK:
@@ -217,6 +220,73 @@ def pdf_to_white_png(f, base, progress=None, dpi=300):
     return outs, last_size, n
 
 
+def pdf_extract_images(f, base, progress=None):
+    """Tách các ảnh có sẵn trong PDF, giữ dữ liệu gốc (JPG giữ nguyên, ảnh khác lưu PNG).
+    Ảnh lặp lại ở nhiều trang chỉ lưu một lần."""
+    import hashlib
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pr
+    rel = f.parent.relative_to(base)
+    outd = base / PDF_IMG_DIR / rel
+    outd.mkdir(parents=True, exist_ok=True)
+    pdf = pdfium.PdfDocument(str(f))
+    n = len(pdf)
+    outs, seen, big = [], set(), (0, 0)
+    try:
+        for i in range(n):
+            page = pdf[i]
+            k = 0
+            for obj in page.get_objects(filter=[pr.FPDF_PAGEOBJ_IMAGE], max_depth=5):
+                try:
+                    w, h = obj.get_px_size()
+                    if min(w, h) < PDF_MIN_IMG:
+                        continue
+                    try:
+                        key = hashlib.md5(bytes(obj.get_data(decode_simple=False))).hexdigest()
+                    except Exception:
+                        key = None
+                    if key and key in seen:
+                        continue
+                    if key:
+                        seen.add(key)
+                    k += 1
+                    stem = f"{f.stem} T{i + 1:02d}-{k}"
+                    dst = outd / stem
+                    j = 1
+                    while any(outd.glob(glob_escape(dst.name) + ".*")):
+                        dst = outd / f"{stem}_{j}"
+                        j += 1
+                    before = set(outd.iterdir())
+                    filt = [x.lower() for x in (obj.get_filters() or [])]
+                    if filt and set(filt) <= {"dctdecode"}:
+                        obj.extract(str(dst))  # JPG giữ nguyên dữ liệu gốc
+                    else:
+                        try:  # ảnh có nền trong suốt: lấy cả lớp trong suốt
+                            im = obj.get_bitmap(render=True).to_pil()
+                            if im.mode == "RGBA" and im.getextrema()[3][0] == 255:
+                                im = im.convert("RGB")
+                        except Exception:
+                            im = obj.get_bitmap(render=False).to_pil()
+                        im.save(str(dst) + ".png")
+                    new = [p for p in outd.iterdir() if p not in before]
+                    outs.extend(new)
+                    if w * h > big[0] * big[1]:
+                        big = (w, h)
+                except Exception:
+                    continue
+            page.close()
+            if progress:
+                progress(i + 1, n)
+    finally:
+        pdf.close()
+    return outs, big, n
+
+
+def glob_escape(name):
+    import glob
+    return glob.escape(name)
+
+
 def exts_for(upscale):
     exts = set(BASE_EXTS)
     if PDF_OK:
@@ -242,7 +312,7 @@ def collect(roots, recursive, exts):
             for f in sorted(it):
                 if not f.is_file() or f.suffix.lower() not in exts:
                     continue
-                if OUT_DIR in f.relative_to(r).parts or PDF_OUT_DIR in f.relative_to(r).parts:
+                if {OUT_DIR, PDF_OUT_DIR, PDF_IMG_DIR} & set(f.relative_to(r).parts):
                     continue
                 cand.append((f, r))
         else:
@@ -304,7 +374,7 @@ def convert_one(f, base, quality, upscale, use_ai=True, progress=None):
     return n, img.size, how
 
 
-def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None):
+def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None, pdf_mode="white"):
     """emit(kind, data): 'start' n | 'ai' (thiết bị hoặc None, lỗi) | 'tile' (i,n,done,total)
     | 'ok' (i,n,src,dst,size,how,giây) | 'err' (i,n,src,msg) | 'done' (ok,fail,outdirs)"""
     jobs = collect(roots, recursive, exts_for(upscale))
@@ -328,7 +398,11 @@ def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None)
         emit("begin", (i, len(jobs), f))
         try:
             t0 = time.time()
-            if f.suffix.lower() == ".pdf":
+            if f.suffix.lower() == ".pdf" and pdf_mode == "extract":
+                outs, size, npg = pdf_extract_images(f, base, prog(i))
+                dst, how = (outs[0] if outs else base / PDF_IMG_DIR / f.name), f"Tách {len(outs)} ảnh"
+                d = base / PDF_IMG_DIR
+            elif f.suffix.lower() == ".pdf":
                 outs, size, npg = pdf_to_white_png(f, base, prog(i))
                 dst, how = (outs[0] if outs else base / PDF_OUT_DIR / f.name), f"PDF {npg} trang"
                 d = base / PDF_OUT_DIR
@@ -369,7 +443,7 @@ def _settings_path():
 
 
 def load_settings():
-    d = {"side": 3840, "quality": 90, "ai": True, "recursive": False, "open_after": False}
+    d = {"side": 3840, "quality": 90, "ai": True, "recursive": False, "open_after": False, "pdf_mode": "white"}
     try:
         import json
         d.update(json.loads(_settings_path().read_text(encoding="utf-8")))
@@ -493,7 +567,7 @@ def check_update():
     if _vtuple(tag) <= _vtuple(VERSION):
         return None
     for a in d.get("assets", []):
-        if a.get("name", "").lower() == "converttojpg.exe":
+        if a.get("name", "").lower() in ("xpressconvert.exe", "converttojpg.exe"):
             return tag.lstrip("vV"), a["browser_download_url"], a.get("size", 0)
     return None
 
@@ -537,8 +611,10 @@ HELP = [
         "Ảnh JPG lưu vào thư mục con JPG ngay cạnh ảnh gốc. Ảnh gốc giữ nguyên.",
         "Trùng tên thì ảnh mới thêm đuôi _1, _2... để không ghi đè.",
     ]),
-    ("PDF bản vẽ → PNG nét trắng", [
-        "Kéo file PDF (mặt bằng, bản vẽ) vào khung như kéo ảnh.",
+    ("File PDF", [
+        "Kéo file PDF vào khung như kéo ảnh. Chọn cách làm ở dòng File PDF: Nét trắng PNG hoặc Tách ảnh.",
+        "Tách ảnh: lấy ra các ảnh có sẵn trong PDF (render, moodboard...) giữ chất lượng gốc, lưu vào thư mục ANH PDF cạnh file PDF. Ảnh lặp ở nhiều trang chỉ lưu một lần, ảnh nhỏ dưới 64 px bị bỏ qua.",
+        "Nét trắng PNG: dành cho mặt bằng, bản vẽ.",
         "Mỗi trang thành một ảnh PNG: nét và chữ màu trắng, nền trong suốt, cắt sát bản vẽ, độ phân giải 300 dpi.",
         "Ảnh lưu vào thư mục con PNG cạnh file PDF, tên layout_white <tên file> T1, T2... theo trang.",
         "Khung tên và viền giấy nếu có trong PDF vẫn được giữ, cần thì cắt thêm trong Photoshop hoặc Canva.",
@@ -568,10 +644,10 @@ HELP = [
 
 
 # Bảng màu: đá ấm tối + đồng (Minimal, quiet luxury)
-C = {
-    "bg": "#1C1917", "card": "#262321", "card2": "#2E2A27", "line": "#3A3532",
-    "dash": "#57514C", "text": "#F5F1EC", "muted": "#A8A29E", "faint": "#78716C",
-    "acc": "#D4A373", "acc_hi": "#E2B98E", "acc_text": "#1C1917",
+C = {  # màu bộ hồ sơ XPRESS DESIGN: nền #111111, vàng đồng #B8975E
+    "bg": "#111111", "card": "#1C1B1A", "card2": "#252321", "line": "#34302C",
+    "dash": "#4B453E", "text": "#F3EFE9", "muted": "#A9A39B", "faint": "#7A746C",
+    "acc": "#B8975E", "acc_hi": "#CDB07D", "acc_text": "#111111",
     "ok": "#86C29A", "err": "#F08A7E", "warn": "#E9C46A",
 }
 SIZES = [("4K", 3840), ("5K", 5120), ("8K", 7680), ("Giữ nguyên", 0)]
@@ -623,7 +699,7 @@ def build_gui(initial_paths):
     root.title(f"{APP_NAME} {VERSION}")
     root.configure(bg=C["bg"])
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    W0, H0 = min(px(840), sw - 40), min(px(740), sh - 80)
+    W0, H0 = min(px(840), sw - 40), min(px(780), sh - 80)
     root.geometry(f"{W0}x{H0}+{max(0, (sw - W0) // 2)}+{max(0, (sh - H0) // 2 - 20)}")
     root.minsize(min(px(680), sw - 40), min(px(560), sh - 80))
     try:
@@ -660,19 +736,20 @@ def build_gui(initial_paths):
     logo = tk.Canvas(head, width=px(40), height=px(40), bg=C["bg"], highlightthickness=0)
     logo.pack(side="left", padx=(0, 12))
     _rrect(logo, px(2), px(2), px(38), px(38), px(10), fill=C["acc"], outline="")
-    logo.create_polygon(*[px(v) for v in (9, 30, 17, 19, 22, 25, 25, 22, 31, 30)], fill=C["acc_text"], outline="")
-    logo.create_oval(px(24), px(9), px(30), px(15), fill=C["acc_text"], outline="")
+    logo.create_line(px(12), px(11), px(28), px(29), fill=C["acc_text"], width=px(4), capstyle="butt")
+    logo.create_line(px(28), px(11), px(12), px(29), fill=C["acc_text"], width=px(4), capstyle="butt")
     tbox = tk.Frame(head, bg=C["bg"])
-    tbox.pack(side="left", fill="x", expand=True)
+    tbox.pack(side="left")
     trow = tk.Frame(tbox, bg=C["bg"])
     trow.pack(anchor="w")
-    tk.Label(trow, text="Convert to JPG", bg=C["bg"], fg=C["text"], font=F(17, True)).pack(side="left")
+    tk.Label(trow, text="XPRESS", bg=C["bg"], fg=C["acc"], font=F(17, True)).pack(side="left")
+    tk.Label(trow, text=" Convert", bg=C["bg"], fg=C["text"], font=F(17, True)).pack(side="left")
     tk.Label(trow, text=f" {VERSION} ", bg=C["card2"], fg=C["acc"], font=F(8, True)).pack(side="left", padx=10, pady=(4, 0))
     upd = tk.Label(head, text="", bg=C["bg"], fg=C["muted"], font=F(9, True), padx=12, pady=5, cursor="hand2")
     upd.pack(side="right", anchor="n")
     hlp = tk.Label(head, text="Hướng dẫn", bg=C["card"], fg=C["muted"], font=F(9, True), padx=12, pady=5, cursor="hand2")
     hlp.pack(side="right", anchor="n", padx=(0, 8))
-    tk.Label(tbox, text="Ảnh gốc giữ nguyên. Ảnh JPG lưu vào thư mục con \"JPG\" cạnh ảnh gốc.",
+    tk.Label(tbox, text="Công cụ ảnh của XPRESS DESIGN · file gốc luôn giữ nguyên",
              bg=C["bg"], fg=C["muted"], font=F(9)).pack(anchor="w", pady=(2, 0))
 
     # ---------- vùng thả ảnh
@@ -699,7 +776,7 @@ def build_gui(initial_paths):
         dz.create_text(cx, cy + px(42), text="Thả ảnh đi, em đổi sang JPG ngay" if on else
                        "Kéo ảnh hoặc thư mục ảnh thả vào đây",
                        fill=C["text"], font=F(13, True))
-        fm = "PNG · JPG · WebP · BMP · TIFF · GIF" + (" · HEIC" if HEIC_OK else "") + (" · AVIF" if AVIF_OK else "") + ("  ·  PDF → PNG nét trắng" if PDF_OK else "")
+        fm = "PNG · JPG · WebP · BMP · TIFF · GIF" + (" · HEIC" if HEIC_OK else "") + (" · AVIF" if AVIF_OK else "") + ("  ·  PDF" if PDF_OK else "")
         dz.create_text(cx, cy + px(66), text=("hoặc bấm để chọn ảnh  ·  " if dnd else "Bấm để chọn ảnh  ·  ") + fm,
                        fill=C["muted"], font=F(9))
     dz.bind("<Configure>", draw_dz)
@@ -783,9 +860,19 @@ def build_gui(initial_paths):
     row1 = tk.Frame(opt, bg=C["card"])
     row1.grid(row=1, column=1, sticky="w")
     seg(row1, [(str(v), v) for v in QUALS], lambda: cfg["quality"], set_q).pack(side="left")
-    lab(2, "Tùy chọn")
+    def set_pdf(v):
+        cfg["pdf_mode"] = v
+        save_settings(cfg)
+
+    lab(2, "File PDF")
+    rowp = tk.Frame(opt, bg=C["card"])
+    rowp.grid(row=2, column=1, sticky="w")
+    seg(rowp, [("Nét trắng PNG", "white"), ("Tách ảnh", "extract")], lambda: cfg["pdf_mode"], set_pdf).pack(side="left")
+    tk.Label(rowp, text="bản vẽ ra nét trắng, hoặc lấy ảnh có sẵn",
+             bg=C["card"], fg=C["faint"], font=F(9)).pack(side="left", padx=12)
+    lab(3, "Tùy chọn")
     row2 = tk.Frame(opt, bg=C["card"])
-    row2.grid(row=2, column=1, sticky="w", pady=(4, 0))
+    row2.grid(row=3, column=1, sticky="w", pady=(4, 0))
     t_ai = toggle(row2, "AI thêm chi tiết", "ai", lambda: save_settings(cfg))
     t_ai.pack(side="left", padx=(0, 22))
     toggle(row2, "Quét thư mục con", "recursive", lambda: save_settings(cfg)).pack(side="left", padx=(0, 22))
@@ -850,7 +937,7 @@ def build_gui(initial_paths):
         for d in state["outdirs"][:3]:
             open_folder(d)
 
-    b_open = button(foot, "Mở thư mục JPG", open_out, primary=True)
+    b_open = button(foot, "Mở thư mục kết quả", open_out, primary=True)
     b_open.pack(side="right")
     b_stop = button(foot, "Dừng", lambda: stop(), primary=False)
     b_stop.pack(side="right", padx=(0, 10))
@@ -929,7 +1016,8 @@ def build_gui(initial_paths):
         side = int(cfg["side"])
         threading.Thread(target=run_jobs, daemon=True,
                          args=(paths, int(cfg["quality"]), side, bool(cfg["recursive"]),
-                               lambda k, d: q.put((k, d)), bool(cfg["ai"]), state["cancel"])).start()
+                               lambda k, d: q.put((k, d)), bool(cfg["ai"]), state["cancel"],
+                               cfg.get("pdf_mode", "white"))).start()
 
     def eta():
         n, i = state["n"], state["i"]
@@ -1009,7 +1097,9 @@ def build_gui(initial_paths):
                     state["i"], state["frac"] = i, 0.0
                     state["times"].append(sec)
                     iid = state["rows"].get(i)
-                    if src.suffix.lower() == ".pdf":
+                    if src.suffix.lower() == ".pdf" and str(how).startswith("Tách"):
+                        sz = f"lớn nhất {size[0]}×{size[1]}" if size[0] else "không có ảnh"
+                    elif src.suffix.lower() == ".pdf":
                         sz = f"{size[0]}×{size[1]} (trang cuối)"
                     else:
                         try:
@@ -1173,7 +1263,8 @@ def build_gui(initial_paths):
         tx.tag_configure("t", font=F(15, True), foreground=C["text"])
         tx.tag_configure("m", foreground=C["muted"])
         tx.tag_configure("li", lmargin1=px(4), lmargin2=px(18))
-        tx.insert("end", f"Convert to JPG {VERSION}\n", "t")
+        tx.insert("end", f"{APP_NAME} {VERSION}\n", "t")
+        tx.insert("end", f"Công cụ ảnh của {COMPANY}\n", "m")
         tx.insert("end", "Đổi ảnh sang JPG, phóng 4K bằng AI, ảnh gốc giữ nguyên.\n", "m")
         for title, items in HELP:
             tx.insert("end", title + "\n", "h")
@@ -1284,7 +1375,7 @@ def selftest(folder):
         if k == "tile":
             return
         lines.append(f"{k} {d if k != 'ok' else (d[2].name, d[3].name, d[4], d[5], round(d[6], 2))}")
-    run_jobs([folder], 90, True, True, em)
+    run_jobs([folder], 90, True, True, em, pdf_mode=os.environ.get("CJ_PDF_MODE", "white"))
     (folder / "selftest.txt").write_text("\n".join(lines), encoding="utf-8")
 
 

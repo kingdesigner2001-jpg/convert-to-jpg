@@ -1,4 +1,4 @@
-name: Build Windows exe
+name: Build XPRESS Convert
 on:
   push:
     paths-ignore: ["README.md"]
@@ -16,7 +16,7 @@ jobs:
       - name: Install
         run: python -m pip install --upgrade pillow pillow-heif tkinterdnd2 numpy onnxruntime-directml pypdfium2 pyinstaller
       - name: Build
-        run: python -m PyInstaller --noconfirm --onefile --windowed --name ConvertToJPG --icon app.ico --add-data "app.ico;." --add-data "models;models" --collect-all tkinterdnd2 --collect-all onnxruntime --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pillow_heif ConvertToJPG.py
+        run: python -m PyInstaller --noconfirm --onefile --windowed --name XpressConvert --icon app.ico --add-data "app.ico;." --add-data "models;models" --collect-all tkinterdnd2 --collect-all onnxruntime --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pillow_heif ConvertToJPG.py
       - name: Version
         id: ver
         shell: pwsh
@@ -28,19 +28,25 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item -Recurse sample st
-          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--selftest", "$PWD\st" -Wait
+          Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--selftest", "$PWD\st" -Wait
           Get-Content st\selftest.txt
           if (-not (Select-String -Path st\selftest.txt -Pattern "^done \(7, 0")) { exit 1 }
           if (-not (Select-String -Path st\selftest.txt -Pattern "^ai \('(CPU|GPU)'")) { exit 1 }
           if (-not (Select-String -Path st\selftest.txt -Pattern "PDF 2 trang")) { exit 1 }
           if (-not (Test-Path "st\PNG\layout_white mat-bang T2.png")) { exit 1 }
+          Copy-Item -Recurse sample_pdf sx
+          $env:CJ_PDF_MODE = "extract"
+          Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--selftest", "$PWD\sx" -Wait
+          Get-Content sx\selftest.txt
+          if (-not (Select-String -Path sx\selftest.txt -Pattern "Tách 2 ảnh" -Encoding utf8)) { exit 1 }
+          $env:CJ_PDF_MODE = ""
           Copy-Item "st\PNG\layout_white mat-bang T1.png" dist\pdf_white_T1.png
           Copy-Item st\selftest.txt dist\selftest.txt
       - name: Drag-drop test (WM_DROPFILES)
         shell: pwsh
         run: |
           Copy-Item -Recurse sample dt
-          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--droptest", "$PWD\dt", "$PWD\dist\droptest.txt" -Wait
+          Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--droptest", "$PWD\dt", "$PWD\dist\droptest.txt" -Wait
           Get-Content dist\droptest.txt
           if (-not (Select-String -Path dist\droptest.txt -Pattern "^n=3 i=3")) { exit 1 }
           if (-not (Select-String -Path dist\droptest.txt -Pattern "^jpg=alpha.jpg,big.jpg,inner.jpg")) { exit 1 }
@@ -49,7 +55,7 @@ jobs:
         continue-on-error: true
         run: |
           Copy-Item -Recurse sample shotdir
-          Start-Process -FilePath dist\ConvertToJPG.exe -ArgumentList "--shot", "$PWD\shotdir", "$PWD\dist\gui_windows.png" -Wait
+          Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--shot", "$PWD\shotdir", "$PWD\dist\gui_windows.png" -Wait
           if (-not (Test-Path dist\gui_windows.png)) { New-Item dist\gui_windows.png -ItemType File | Out-Null }
       - name: Release
         shell: pwsh
@@ -57,14 +63,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.ver.outputs.v }}"
-          $pk = "pkg\ConvertToJPG $v"
+          $pk = "pkg\XPRESS Convert $v"
           New-Item -ItemType Directory -Force $pk | Out-Null
-          Copy-Item dist\ConvertToJPG.exe, "docs\Huong dan su dung Convert to JPG.pdf", THIRD_PARTY.txt $pk
-          Compress-Archive -Path $pk -DestinationPath "dist\ConvertToJPG_V$v.zip"
-          Copy-Item "docs\Huong dan su dung Convert to JPG.pdf" dist\HuongDan_ConvertToJPG.pdf
+          Copy-Item dist\XpressConvert.exe, "docs\Huong dan su dung XPRESS Convert.pdf", THIRD_PARTY.txt $pk
+          Compress-Archive -Path $pk -DestinationPath "dist\XpressConvert_V$v.zip"
+          Copy-Item "docs\Huong dan su dung XPRESS Convert.pdf" dist\HuongDan_XpressConvert.pdf
+          Copy-Item dist\XpressConvert.exe dist\ConvertToJPG.exe
           gh release delete "v$v" --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create "v$v" dist\ConvertToJPG.exe "dist\ConvertToJPG_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png dist\HuongDan_ConvertToJPG.pdf dist\pdf_white_T1.png --title "Convert to JPG $v" --notes "Build ${{ github.sha }}" --latest
+          gh release create "v$v" dist\XpressConvert.exe dist\ConvertToJPG.exe "dist\XpressConvert_V$v.zip" dist\selftest.txt dist\droptest.txt dist\gui_windows.png dist\HuongDan_XpressConvert.pdf dist\pdf_white_T1.png --title "XPRESS Convert $v" --notes "Build ${{ github.sha }}" --latest
   update-test:
     needs: build
     runs-on: windows-latest

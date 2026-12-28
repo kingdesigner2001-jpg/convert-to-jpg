@@ -1,5 +1,9 @@
-# Convert to JPG
+# XPRESS Convert
 
-App Windows: kéo ảnh hoặc thư mục ảnh vào cửa sổ, app đổi sang JPG và lưu vào thư mục con `JPG` cạnh ảnh gốc. Ảnh gốc giữ nguyên. Ảnh nhỏ được phóng lên 4K bằng AI (Real-ESRGAN).
+Công cụ ảnh của XPRESS DESIGN cho Windows (trước đây là Convert to JPG):
 
-Tải bản mới nhất: [ConvertToJPG.exe](https://github.com/kingdesigner2001-jpg/convert-to-jpg/releases/latest/download/ConvertToJPG.exe). Trong app có nút Cập nhật.
+- Kéo ảnh hoặc thư mục ảnh vào: đổi sang JPG, ảnh nhỏ phóng lên 4K bằng AI (Real-ESRGAN), lưu vào thư mục con `JPG`.
+- Kéo PDF vào: chọn **Nét trắng PNG** (bản vẽ ra PNG nét trắng nền trong suốt, thư mục `PNG`) hoặc **Tách ảnh** (lấy ảnh gốc trong PDF, thư mục `ANH PDF`).
+- File gốc giữ nguyên. Trong app có nút Cập nhật và Hướng dẫn.
+
+Tải bản mới nhất: [XpressConvert_V*.zip trên trang Releases](https://github.com/kingdesigner2001-jpg/convert-to-jpg/releases/latest).
