@@ -32,12 +32,13 @@ except Exception:
 
 APP_NAME = "XPRESS Convert"
 COMPANY = "XPRESS DESIGN"
-VERSION = "3.6"
+VERSION = "3.7"
 REPO = "kingdesigner2001-jpg/convert-to-jpg"
 OUT_DIR = "JPG"
 PDF_OUT_DIR = "PNG"  # PDF -> PNG nét trắng
 PDF_MAX_SIDE = 8000
 PDF_IMG_DIR = "ANH PDF"  # PDF -> tách ảnh có sẵn
+PDF_SPLIT_DIR = "TRANG PDF"  # PDF -> mỗi trang một file PDF
 PDF_MIN_IMG = 64  # bỏ ảnh nhỏ hơn (biểu tượng, logo nhỏ)
 UPSCALE_SIDE = 3840  # 4K
 BASE_EXTS = {".png", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
@@ -282,6 +283,37 @@ def pdf_extract_images(f, base, progress=None):
     return outs, big, n
 
 
+def pdf_split_pages(f, base, progress=None):
+    """Tách mỗi trang PDF thành một file PDF riêng (giữ nguyên nội dung, nét vector, chữ)."""
+    import pypdfium2 as pdfium
+    rel = f.parent.relative_to(base)
+    outd = base / PDF_SPLIT_DIR / rel
+    outd.mkdir(parents=True, exist_ok=True)
+    pdf = pdfium.PdfDocument(str(f))
+    n = len(pdf)
+    width = max(2, len(str(n)))
+    outs = []
+    try:
+        for i in range(n):
+            stem = f"{f.stem} - trang {i + 1:0{width}d}"
+            dst, k = outd / (stem + ".pdf"), 1
+            while dst.exists():
+                dst = outd / f"{stem}_{k}.pdf"
+                k += 1
+            one = pdfium.PdfDocument.new()
+            try:
+                one.import_pages(pdf, [i])
+                one.save(str(dst))
+            finally:
+                one.close()
+            outs.append(dst)
+            if progress:
+                progress(i + 1, n)
+    finally:
+        pdf.close()
+    return outs, (n, 0), n
+
+
 def glob_escape(name):
     import glob
     return glob.escape(name)
@@ -312,7 +344,7 @@ def collect(roots, recursive, exts):
             for f in sorted(it):
                 if not f.is_file() or f.suffix.lower() not in exts:
                     continue
-                if {OUT_DIR, PDF_OUT_DIR, PDF_IMG_DIR} & set(f.relative_to(r).parts):
+                if {OUT_DIR, PDF_OUT_DIR, PDF_IMG_DIR, PDF_SPLIT_DIR} & set(f.relative_to(r).parts):
                     continue
                 cand.append((f, r))
         else:
@@ -398,7 +430,11 @@ def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None,
         emit("begin", (i, len(jobs), f))
         try:
             t0 = time.time()
-            if f.suffix.lower() == ".pdf" and pdf_mode == "extract":
+            if f.suffix.lower() == ".pdf" and pdf_mode == "split":
+                outs, size, npg = pdf_split_pages(f, base, prog(i))
+                dst, how = (outs[0] if outs else base / PDF_SPLIT_DIR / f.name), f"Tách {npg} trang"
+                d = base / PDF_SPLIT_DIR
+            elif f.suffix.lower() == ".pdf" and pdf_mode == "extract":
                 outs, size, npg = pdf_extract_images(f, base, prog(i))
                 dst, how = (outs[0] if outs else base / PDF_IMG_DIR / f.name), f"Tách {len(outs)} ảnh"
                 d = base / PDF_IMG_DIR
@@ -614,6 +650,7 @@ HELP = [
     ("File PDF", [
         "Kéo file PDF vào khung như kéo ảnh. Chọn cách làm ở dòng File PDF: Nét trắng PNG hoặc Tách ảnh.",
         "Tách ảnh: lấy ra các ảnh có sẵn trong PDF (render, moodboard...) giữ chất lượng gốc, lưu vào thư mục ANH PDF cạnh file PDF. Ảnh lặp ở nhiều trang chỉ lưu một lần, ảnh nhỏ dưới 64 px bị bỏ qua.",
+        "Tách trang: mỗi trang thành một file PDF riêng, giữ nguyên nét và chữ, lưu vào thư mục TRANG PDF, tên <tên file> - trang 01.pdf.",
         "Nét trắng PNG: dành cho mặt bằng, bản vẽ.",
         "Mỗi trang thành một ảnh PNG: nét và chữ màu trắng, nền trong suốt, cắt sát bản vẽ, độ phân giải 300 dpi.",
         "Ảnh lưu vào thư mục con PNG cạnh file PDF, tên layout_white <tên file> T1, T2... theo trang.",
@@ -867,8 +904,9 @@ def build_gui(initial_paths):
     lab(2, "File PDF")
     rowp = tk.Frame(opt, bg=C["card"])
     rowp.grid(row=2, column=1, sticky="w")
-    seg(rowp, [("Nét trắng PNG", "white"), ("Tách ảnh", "extract")], lambda: cfg["pdf_mode"], set_pdf).pack(side="left")
-    tk.Label(rowp, text="bản vẽ ra nét trắng, hoặc lấy ảnh có sẵn",
+    seg(rowp, [("Nét trắng PNG", "white"), ("Tách ảnh", "extract"), ("Tách trang", "split")],
+        lambda: cfg["pdf_mode"], set_pdf).pack(side="left")
+    tk.Label(rowp, text="mỗi trang thành một file PDF riêng nếu chọn Tách trang",
              bg=C["card"], fg=C["faint"], font=F(9)).pack(side="left", padx=12)
     lab(3, "Tùy chọn")
     row2 = tk.Frame(opt, bg=C["card"])
@@ -1097,7 +1135,9 @@ def build_gui(initial_paths):
                     state["i"], state["frac"] = i, 0.0
                     state["times"].append(sec)
                     iid = state["rows"].get(i)
-                    if src.suffix.lower() == ".pdf" and str(how).startswith("Tách"):
+                    if src.suffix.lower() == ".pdf" and str(how).endswith("trang") and str(how).startswith("Tách"):
+                        sz = f"{size[0]} file PDF"
+                    elif src.suffix.lower() == ".pdf" and str(how).startswith("Tách"):
                         sz = f"lớn nhất {size[0]}×{size[1]}" if size[0] else "không có ảnh"
                     elif src.suffix.lower() == ".pdf":
                         sz = f"{size[0]}×{size[1]} (trang cuối)"

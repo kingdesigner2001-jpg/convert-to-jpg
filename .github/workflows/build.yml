@@ -39,6 +39,12 @@ jobs:
           Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--selftest", "$PWD\sx" -Wait
           Get-Content sx\selftest.txt
           if (-not (Select-String -Path sx\selftest.txt -Pattern "Tách 2 ảnh" -Encoding utf8)) { exit 1 }
+          Copy-Item -Recurse sample_pdf ss
+          Copy-Item sample\mat-bang.pdf ss\
+          $env:CJ_PDF_MODE = "split"
+          Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--selftest", "$PWD\ss" -Wait
+          Get-Content ss\selftest.txt
+          if (-not (Test-Path "ss\TRANG PDF\mat-bang - trang 02.pdf")) { exit 1 }
           $env:CJ_PDF_MODE = ""
           Copy-Item "st\PNG\layout_white mat-bang T1.png" dist\pdf_white_T1.png
           Copy-Item st\selftest.txt dist\selftest.txt
