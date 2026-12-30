@@ -32,7 +32,7 @@ except Exception:
 
 APP_NAME = "XPRESS Convert"
 COMPANY = "XPRESS DESIGN"
-VERSION = "3.8"
+VERSION = "3.9"
 REPO = "kingdesigner2001-jpg/convert-to-jpg"
 OUT_DIR = "JPG"
 PDF_OUT_DIR = "PNG"  # PDF -> PNG nét trắng
@@ -370,7 +370,7 @@ def collect(roots, recursive, exts):
     for r in roots:
         r = Path(r)
         if r.is_file():
-            if r.suffix.lower() in exts and r.parent.name != OUT_DIR:
+            if r.suffix.lower() in exts:  # file anh chọn tận tay: luôn nhận, kể cả trong thư mục JPG
                 cand = [(r, r.parent)]
             else:
                 cand = []
@@ -442,12 +442,13 @@ def convert_one(f, base, quality, upscale, use_ai=True, progress=None):
     return n, img.size, how
 
 
-def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None, pdf_mode="white"):
+def run_jobs(roots, quality, upscale, recursive, emit, use_ai=True, cancel=None, pdf_mode="white", jobs=None):
     """emit(kind, data): 'start' n | 'ai' (thiết bị hoặc None, lỗi) | 'tile' (i,n,done,total)
     | 'ok' (i,n,src,dst,size,how,giây) | 'err' (i,n,src,msg) | 'done' (ok,fail,outdirs)"""
-    jobs = collect(roots, recursive, exts_for(upscale))
+    if jobs is None:
+        jobs = collect(roots, recursive, exts_for(upscale))
     emit("start", len(jobs))
-    if jobs and upscale and use_ai:
+    if upscale and use_ai and any(f.suffix.lower() != ".pdf" for f, _ in jobs):
         AI.load()
         emit("ai", (AI.device, AI.error))
     ok = fail = 0
@@ -601,6 +602,21 @@ def hook_dropfiles(root, callback):
         hooks.append((cb, old))
     install(hwnd)
     root._drop_hooks = hooks  # giữ tham chiếu để không bị thu hồi
+    u.GetWindowLongPtrW.restype = ctypes.c_void_p
+    u.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+
+    def watchdog():
+        """Giữ kéo thả luôn bật: nếu thủ tục cửa sổ bị thay hoặc cờ nhận file bị tắt thì gắn lại."""
+        try:
+            cb = hooks[-1][0]
+            if u.GetWindowLongPtrW(hwnd, -4) != ctypes.cast(cb, ctypes.c_void_p).value:
+                install(hwnd)
+            else:
+                sh.DragAcceptFiles(hwnd, True)
+        except Exception:
+            pass
+        root.after(2000, watchdog)
+    root.after(2000, watchdog)
     return hwnd
 
 
@@ -682,7 +698,9 @@ def apply_update(new):
 
 HELP = [
     ("Bắt đầu", [
-        "Kéo ảnh hoặc cả thư mục ảnh từ thư mục máy tính (File Explorer) thả vào khung.",
+        "Kéo ảnh, PDF hoặc cả thư mục từ thư mục máy tính (File Explorer) thả vào khung. File vào danh sách chờ, chưa đổi ngay.",
+        "Chọn Cỡ ảnh, Chất lượng, cách làm PDF xong thì bấm nút Chuyển đổi (hoặc Ctrl+Enter).",
+        "Thả thêm file lúc nào cũng được. Thả lại ảnh đã đổi thì đổi lại, ảnh mới thêm đuôi _1. Chọn dòng rồi bấm Delete để bỏ khỏi danh sách.",
         "Hoặc bấm vào khung để chọn ảnh. Ctrl+O chọn ảnh, Ctrl+Shift+O chọn cả thư mục.",
         "Ảnh JPG lưu vào thư mục con JPG ngay cạnh ảnh gốc. Ảnh gốc giữ nguyên.",
         "Trùng tên thì ảnh mới thêm đuôi _1, _2... để không ghi đè.",
@@ -800,7 +818,7 @@ def build_gui(initial_paths):
                  lightcolor=C["line"], darkcolor=C["line"], gripcount=0, width=px(8))
     st.map("Q.Vertical.TScrollbar", background=[("active", C["dash"])])
 
-    state = {"busy": False, "outdirs": [], "pending": [], "rows": {}, "t0": 0, "times": [],
+    state = {"busy": False, "outdirs": [], "queue": [], "run_items": [], "rows": {}, "t0": 0, "times": [],
              "cancel": threading.Event(), "n": 0, "i": 0, "frac": 0.0}
     q = queue.Queue()
 
@@ -987,7 +1005,6 @@ def build_gui(initial_paths):
     v_dev = tk.StringVar(value="AI: sẵn sàng" if True else "")
     chip = tk.Label(foot, textvariable=v_dev, bg=C["card"], fg=C["muted"], font=F(9), padx=10, pady=4)
     chip.pack(side="left")
-    tk.Label(foot, text="Ctrl+O chọn ảnh  ·  Esc dừng", bg=C["bg"], fg=C["faint"], font=F(9)).pack(side="left", padx=12)
 
     def button(parent, text, cmd, primary=False):
         b = tk.Label(parent, text=text, font=F(10, True), padx=16, pady=7, cursor="hand2", takefocus=1)
@@ -1016,20 +1033,23 @@ def build_gui(initial_paths):
         for d in state["outdirs"][:3]:
             open_folder(d)
 
-    b_open = button(foot, "Mở thư mục kết quả", open_out, primary=True)
-    b_open.pack(side="right")
+    b_go = button(foot, "Chuyển đổi", lambda: convert(), primary=True)
+    b_go.pack(side="right")
+    b_open = button(foot, "Mở thư mục kết quả", open_out, primary=False)
+    b_open.pack(side="right", padx=(0, 10))
     b_stop = button(foot, "Dừng", lambda: stop(), primary=False)
     b_stop.pack(side="right", padx=(0, 10))
     b_clear = button(foot, "Xóa danh sách", lambda: clear(), primary=False)
     b_clear.pack(side="right", padx=(0, 10))
     b_open.set_enabled(False)
     b_stop.set_enabled(False)
+    b_go.set_enabled(False)
 
     # ---------- danh sách ảnh
     lst = tk.Frame(wrap, bg=C["card"])
     lst.pack(fill="both", expand=True, pady=(6, 14))
     cols = ("size", "how", "time", "st")
-    tv = ttk.Treeview(lst, columns=cols, show="tree headings", style="Q.Treeview", selectmode="browse")
+    tv = ttk.Treeview(lst, columns=cols, show="tree headings", style="Q.Treeview", selectmode="extended")
     tv.heading("#0", text="ẢNH", anchor="w")
     for c_, t_, w_ in (("size", "KÍCH THƯỚC", 200), ("how", "CÁCH PHÓNG", 110), ("time", "THỜI GIAN", 96), ("st", "TRẠNG THÁI", 104)):
         tv.heading(c_, text=t_, anchor="w")
@@ -1044,7 +1064,7 @@ def build_gui(initial_paths):
     tv.tag_configure("wait", foreground=C["faint"])
     tv.tag_configure("err", foreground=C["err"])
     tv.bind("<Double-1>", lambda e: (tv.focus() in state["rows"].values()) and _open_row(tv.focus()))
-    empty = tk.Label(lst, text="Chưa có ảnh nào. Danh sách ảnh đã đổi sẽ hiện ở đây.",
+    empty = tk.Label(lst, text="Chưa có ảnh nào. Kéo ảnh hoặc PDF vào, chọn tùy chọn rồi bấm Chuyển đổi.",
                      bg=C["card"], fg=C["faint"], font=F(9))
     empty.place(relx=0.5, rely=0.55, anchor="center")
     row_dst = {}
@@ -1059,32 +1079,102 @@ def build_gui(initial_paths):
         sec = int(round(sec))
         return f"{sec // 60} phút {sec % 60:02d} giây" if sec >= 60 else f"{sec} giây"
 
+    def waiting():
+        return [it for it in state["queue"] if it["status"] == "wait"]
+
+    def refresh_go():
+        n = len(waiting())
+        b_go.configure(text=f"Chuyển đổi ({n})" if n else "Chuyển đổi")
+        b_go.set_enabled(bool(n) and not state["busy"])
+
     def clear():
         if state["busy"]:
             return
         tv.delete(*tv.get_children())
         state["rows"].clear()
+        state["queue"].clear()
         row_dst.clear()
         empty.place(relx=0.5, rely=0.55, anchor="center")
         state.update(n=0, i=0, frac=0.0)
         draw_bar()
         v_stat.set("Sẵn sàng. Kéo ảnh vào để bắt đầu.")
         v_cnt.set("")
+        refresh_go()
+
+    def remove_selected(_e=None):
+        if state["busy"]:
+            return
+        sel = set(tv.selection())
+        if not sel:
+            return
+        for it in list(state["queue"]):
+            if it["iid"] in sel:
+                state["queue"].remove(it)
+        for iid in sel:
+            tv.delete(iid)
+            row_dst.pop(iid, None)
+        if not tv.get_children():
+            empty.place(relx=0.5, rely=0.55, anchor="center")
+        refresh_go()
 
     def stop():
         if state["busy"]:
             state["cancel"].set()
-            state["pending"].clear()
             v_stat.set("Đang dừng sau ô ảnh hiện tại...")
 
-    def start(paths):
+    def info_of(f):
+        try:
+            if f.suffix.lower() == ".pdf":
+                import pypdfium2 as pdfium
+                d = pdfium.PdfDocument(str(f))
+                n = len(d)
+                d.close()
+                return f"PDF {n} trang"
+            with Image.open(f) as im0:
+                s0 = im0.size
+                if im0.getexif().get(0x0112) in (5, 6, 7, 8):
+                    s0 = (s0[1], s0[0])
+            return f"{s0[0]}×{s0[1]}"
+        except Exception:
+            return ""
+
+    def add(paths):
+        """Thêm ảnh/PDF vào danh sách chờ. Chưa đổi gì cho đến khi bấm Chuyển đổi."""
         paths = [Path(p) for p in paths if str(p).strip()]
         if not paths:
             return
-        if state["busy"]:
-            state["pending"].extend(paths)
-            v_cnt.set(f"+{len(state['pending'])} mục đang chờ")
+        found = collect(paths, bool(cfg["recursive"]), exts_for(True))
+        have = {str(it["f"].resolve()).lower() for it in waiting()}
+        added = 0
+        for f, base in found:
+            key = str(f.resolve()).lower()
+            if key in have:
+                continue
+            have.add(key)
+            iid = tv.insert("", "end", text="  " + f.name, values=(info_of(f), "", "", "Chờ"), tags=("wait",))
+            state["queue"].append({"f": f, "base": base, "iid": iid, "status": "wait"})
+            added += 1
+        if added:
+            empty.place_forget()
+            tv.see(state["queue"][-1]["iid"])
+            nwait = len(waiting())
+            if state["busy"]:
+                v_cnt.set(f"+{nwait} file chờ đợt sau")
+            else:
+                v_stat.set(f"Đã thêm {added} file. Chọn tùy chọn rồi bấm Chuyển đổi ({nwait} file chờ).")
+        elif found:
+            v_stat.set("Các file này đã có trong danh sách chờ.")
+        else:
+            v_stat.set("Không thấy ảnh hoặc PDF nào trong mục vừa thả.")
+        refresh_go()
+
+    def convert(_e=None):
+        items = waiting()
+        if state["busy"] or not items:
             return
+        for it in items:
+            it["status"] = "run"
+        state["run_items"] = items
         state["busy"] = True
         state["cancel"] = threading.Event()
         state["t0"] = time.time()
@@ -1092,11 +1182,15 @@ def build_gui(initial_paths):
         b_open.set_enabled(False)
         b_stop.set_enabled(True)
         b_clear.set_enabled(False)
+        refresh_go()
         side = int(cfg["side"])
+        jobs = [(it["f"], it["base"]) for it in items]
         threading.Thread(target=run_jobs, daemon=True,
-                         args=(paths, int(cfg["quality"]), side, bool(cfg["recursive"]),
+                         args=(None, int(cfg["quality"]), side, bool(cfg["recursive"]),
                                lambda k, d: q.put((k, d)), bool(cfg["ai"]), state["cancel"],
-                               cfg.get("pdf_mode", "white"))).start()
+                               cfg.get("pdf_mode", "white"), jobs)).start()
+
+    start = add  # tên cũ: thả/chọn file là thêm vào danh sách
 
     def eta():
         n, i = state["n"], state["i"]
@@ -1140,12 +1234,11 @@ def build_gui(initial_paths):
                     continue
                 if k == "start":
                     state.update(n=d, i=0, frac=0.0)
+                    state["rows"].clear()
                     if d == 0:
-                        v_stat.set("Không tìm thấy ảnh nào để đổi.")
+                        v_stat.set("Không có file nào để đổi.")
                     else:
-                        empty.place_forget()
-                        v_stat.set(f"Đang chuẩn bị {d} ảnh...")
-                        state["rows"].clear()
+                        v_stat.set(f"Đang chuẩn bị {d} file...")
                 elif k == "ai":
                     dev, err = d
                     if dev:
@@ -1156,7 +1249,10 @@ def build_gui(initial_paths):
                         chip.configure(fg=C["err"])
                 elif k == "begin":
                     i, n, src = d
-                    iid = tv.insert("", "end", text="  " + src.name, values=("", "", "", "Đang đổi"), tags=("run",))
+                    it = state["run_items"][i - 1] if i - 1 < len(state["run_items"]) else None
+                    iid = it["iid"] if it else tv.insert("", "end", text="  " + src.name, values=("", "", "", ""))
+                    tv.item(iid, tags=("run",))
+                    tv.set(iid, "st", "Đang đổi")
                     state["rows"][i] = iid
                     tv.see(iid)
                     state["frac"] = 0.0
@@ -1197,6 +1293,8 @@ def build_gui(initial_paths):
                     if iid:
                         tv.item(iid, values=(sz, hw, f"{sec:.1f} s", "Xong"), tags=("ok",))
                         row_dst[iid] = dst
+                    if i - 1 < len(state["run_items"]):
+                        state["run_items"][i - 1]["status"] = "done"
                     v_cnt.set(f"{i}/{n} ảnh{eta()}")
                     draw_bar()
                 elif k == "err":
@@ -1204,7 +1302,10 @@ def build_gui(initial_paths):
                     state["i"], state["frac"] = i, 0.0
                     iid = state["rows"].get(i)
                     if iid:
-                        tv.item(iid, values=("", "", "", "Đã dừng" if msg == "đã dừng" else "Lỗi"), tags=("err",))
+                        tv.set(iid, "st", "Đã dừng" if msg == "đã dừng" else "Lỗi")
+                        tv.item(iid, tags=("err",))
+                    if i - 1 < len(state["run_items"]):
+                        state["run_items"][i - 1]["status"] = "wait" if msg == "đã dừng" else "done"
                     draw_bar()
                 elif k == "done":
                     ok, fail, outdirs = d[:3]
@@ -1221,15 +1322,25 @@ def build_gui(initial_paths):
                     if state["n"]:
                         state["frac"] = 0.0
                         draw_bar()
+                    for it in state["run_items"]:
+                        if it["status"] == "run":  # dừng trước khi tới lượt: đưa về chờ
+                            it["status"] = "wait"
+                            tv.set(it["iid"], "st", "Chờ")
+                            tv.item(it["iid"], tags=("wait",))
+                        elif it["status"] == "wait":
+                            tv.set(it["iid"], "st", "Chờ")
+                            tv.item(it["iid"], tags=("wait",))
+                    state["queue"] = [it for it in state["queue"] if it["status"] != "done"]
+                    state["run_items"] = []
                     b_open.set_enabled(bool(state["outdirs"]))
                     b_stop.set_enabled(False)
                     b_clear.set_enabled(True)
                     state["busy"] = False
+                    refresh_go()
+                    if waiting() and not stopped:
+                        v_cnt.set(f"{len(waiting())} file đang chờ, bấm Chuyển đổi")
                     if ok and cfg.get("open_after") and not stopped:
                         open_out()
-                    if state["pending"]:
-                        nxt, state["pending"] = state["pending"], []
-                        start(nxt)
         except queue.Empty:
             pass
         root.after(60, poll)
@@ -1254,6 +1365,8 @@ def build_gui(initial_paths):
     root.bind("<Control-o>", pick)
     root.bind("<Control-O>", pick_dir)
     root.bind("<Escape>", lambda e: stop())
+    root.bind("<Control-Return>", convert)
+    tv.bind("<Delete>", remove_selected)
 
     if win:
         try:
@@ -1384,34 +1497,52 @@ def build_gui(initial_paths):
         upd_paint("Kiểm tra cập nhật")
     else:
         root.after(1200, upd_check)
-    root._cj = {"help": show_help, "start": start, "state": state, "v_stat": v_stat, "v_cnt": v_cnt, "tv": tv, "stop": stop}
+    root._cj = {"help": show_help, "convert": convert, "add": add, "start": start, "state": state, "v_stat": v_stat, "v_cnt": v_cnt, "tv": tv, "stop": stop}
     return root
 
 
 def droptest(folder, out):
-    """Kiểm thử kéo thả Windows: gửi WM_DROPFILES giả vào cửa sổ, chờ đổi xong, ghi kết quả."""
+    """Kiểm thử kéo thả Windows: thả (WM_DROPFILES giả) -> vào danh sách chờ -> bấm Chuyển đổi
+    -> thả lại đúng các file đó -> Chuyển đổi lần hai. Ghi kết quả ra file."""
     os.environ["CJ_NO_UPDATE_CHECK"] = "1"
     root = build_gui([])
+    cj = root._cj
     lines = []
-    t_end = time.time() + 300
+    t_end = time.time() + 400
+    files = sorted(str(p) for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() != ".pdf")[:2] \
+        + [str(Path(folder) / "sub")]
+    step = {"n": 0}
+
+    def drop():
+        post_fake_drop(cj["state"]["hwnd"], files)
 
     def go():
-        hwnd = root._cj["state"].get("hwnd")
-        lines.append(f"hwnd={hwnd}")
-        files = sorted(str(p) for p in Path(folder).iterdir() if p.is_file())[:2] + [str(Path(folder) / "sub")]
+        lines.append(f"hwnd={cj['state'].get('hwnd')}")
         lines.append("drop " + " | ".join(Path(f).name for f in files))
-        post_fake_drop(hwnd, files)
-        root.after(1500, check)
+        drop()
+        root.after(1500, after_drop)
 
-    def check():
-        stt = root._cj["state"]
-        if (not stt["busy"] and stt["n"]) or time.time() > t_end:
-            lines.append(f"n={stt['n']} i={stt['i']} stat={root._cj['v_stat'].get()}")
-            lines.append("jpg=" + ",".join(sorted(p.name for p in Path(folder).rglob('JPG/*.jpg'))))
-            Path(out).write_text("\n".join(lines), encoding="utf-8")
-            root.destroy()
+    def after_drop():
+        stt = cj["state"]
+        wq = [it for it in stt["queue"] if it["status"] == "wait"]
+        lines.append(f"round{step['n'] + 1} queued={len(wq)} busy={stt['busy']}")
+        cj["convert"]()
+        root.after(1000, wait_done)
+
+    def wait_done():
+        stt = cj["state"]
+        if stt["busy"] and time.time() < t_end:
+            root.after(500, wait_done)
             return
-        root.after(500, check)
+        step["n"] += 1
+        lines.append(f"round{step['n']} n={stt['n']} i={stt['i']} stat={cj['v_stat'].get()}")
+        if step["n"] == 1:
+            drop()
+            root.after(1500, after_drop)
+            return
+        lines.append("jpg=" + ",".join(sorted(p.name for p in Path(folder).rglob('JPG/*.jpg'))))
+        Path(out).write_text("\n".join(lines), encoding="utf-8")
+        root.destroy()
     root.after(1500, go)
     root.mainloop()
 
@@ -1420,6 +1551,7 @@ def shot(folder, png, wait=120):
     """Kiểm thử giao diện: đổi ảnh trong thư mục rồi chụp cửa sổ ra file png."""
     os.environ["CJ_NO_UPDATE_CHECK"] = "1"
     root = build_gui([folder])
+    root.after(900, root._cj["convert"])
     t_end = time.time() + wait
 
     def check():

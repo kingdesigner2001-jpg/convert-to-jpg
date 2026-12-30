@@ -60,8 +60,10 @@ jobs:
           Copy-Item -Recurse sample dt
           Start-Process -FilePath dist\XpressConvert.exe -ArgumentList "--droptest", "$PWD\dt", "$PWD\dist\droptest.txt" -Wait
           Get-Content dist\droptest.txt
-          if (-not (Select-String -Path dist\droptest.txt -Pattern "^n=3 i=3")) { exit 1 }
-          if (-not (Select-String -Path dist\droptest.txt -Pattern "^jpg=alpha.jpg,big.jpg,inner.jpg")) { exit 1 }
+          if (-not (Select-String -Path dist\droptest.txt -Pattern "^round1 queued=3 busy=False")) { exit 1 }
+          if (-not (Select-String -Path dist\droptest.txt -Pattern "^round2 queued=3 busy=False")) { exit 1 }
+          if (-not (Select-String -Path dist\droptest.txt -Pattern "^round2 n=3 i=3")) { exit 1 }
+          if (-not (Select-String -Path dist\droptest.txt -Pattern "^jpg=alpha.jpg,alpha_1.jpg,big.jpg,big_1.jpg,inner.jpg,inner_1.jpg")) { exit 1 }
       - name: Screenshot GUI
         shell: pwsh
         continue-on-error: true
